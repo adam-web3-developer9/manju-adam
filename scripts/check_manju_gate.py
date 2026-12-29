@@ -6,8 +6,9 @@ manju-adam 自动双阶段硬校验闸门 (Gate-S1 分镜机检 & Gate-V1 视频
 用法示例:
   1. 分镜写完自动校验 (小熊AI draft_apply commandsFile JSON / shots JSON / Markdown):
      python scripts/check_manju_gate.py --stage storyboard storyboard_batch.json --script ep01.txt --model 2.5 --max-duration 15
-  2. 视频提示词封装自动校验 (Seedance 2.5 / Seedance 2.0):
+  2. 视频提示词封装自动校验 (Seedance 2.5 / 2.6 / Seedance 2.0):
      python scripts/check_manju_gate.py --stage video video_prompts_batch.json --model 2.5
+     python scripts/check_manju_gate.py --stage video video_prompts_batch.json --model 2.6
      python scripts/check_manju_gate.py --stage video video_prompts_20.md --model 2.0
 
 退出码:
@@ -93,21 +94,29 @@ RE_SUBSHOT_SEC = re.compile(
 RE_INTRA_DECIMAL_TS = re.compile(
     r"(?:第\s*\d+\.\d+\s*秒|\d+\.\d+\s*秒(?:起|后|时|处|内))"
 )
-RE_INTERFACE_MARGIN = re.compile(r"(?:余量|预留|末)\s*0\.5\s*秒")
+RE_INTERFACE_MARGIN = re.compile(r"(?:(?:余量|预留|末)\s*0\.5\s*秒|接口余量\s*0\.5\s*秒)")
+RE_END_STATE_TAIL = re.compile(r"(?:^|\n)\s*(?:段末状态|【接续状态】)\s*[：:]?")
+RE_TAIL_FREEZE_EXPLICIT = re.compile(r"(?:尾帧定格承接|首尾帧模式|D锁②)")
 
-# 文戏违规与双挂检测
+# 文戏违规、降速发肉与双挂检测
 RE_EMPTY_EMOTION = re.compile(
     r"(?:表情平静|神色复杂|眼神复杂|很是愤怒|十分愤怒|非常震惊|邪魅一笑|面无表情|面无笑意|毫无表情)"
 )
 RE_WOODEN_ACTING = re.compile(r"(?:人不动|站在原地不动|一动不动地(?:说|开口|盯))")
 RE_85MM_CLOSEUP = re.compile(r"(?:85mm|面部极特写|脸部极特写|五官大特写)")
 RE_OFFFRAME_HAND = re.compile(
-    r"(?:腰间摸|暗撬|手腕暗|裤袋掏|怀里摸|桌下递|背后摸)"
+    r"(?:腰间摸|暗撬|手腕暗|裤袋掏|怀里摸|桌下递|背后摸|膝盖|膝头|双膝)"
 )
 RE_SINGLE_CU = re.compile(r"单人(?:近景|特写|极特写)")
+RE_FOCAL_LENGTH = re.compile(r"(?:\b\d{2,3}\s*mm\b|微距|超广角|广角|长焦)")
+RE_SLOW_MOTION_WORDS = re.compile(
+    r"(?:慢半拍|晚半拍|缓缓|慢慢|慢条斯理|徐徐|停顿片刻)"
+)
+RE_EYE_LIGHT_SPAM = re.compile(r"(?:(?:瞳中|瞳边|眼中|眼底|眼尾)[^，。；\n]{0,5}(?:天光|冷光|光))")
+RE_HEAD_MARGIN_SPAM = re.compile(r"头顶余量")
 
 RE_DEMEANOR_CUES = re.compile(
-    r"(?:眉|眼|瞳|睑|目光|视线|眼神|盯|睨|瞥|注视|颧|颊|唇|嘴|口角|颌|咬肌|喉结|鼻翼|鼻吸|吸气|呼气|屏息|叹气|齿)"
+    r"(?:眉|眼|瞳|睑|目光|视线|眼神|盯|睨|瞥|注视|瞪|颧|颊|唇|嘴|口角|颌|咬肌|喉结|鼻翼|鼻吸|吸气|呼气|屏息|叹气|齿|咬|惊|怒|冷|笑|面红耳赤|心疼|急喊|嘶喊|厉声|沉脸|皱|昂首)"
 )
 RE_BODY_BUSINESS_CUES = re.compile(
     r"(?:手|指|掌|腕|臂|肩|胸腔|腰|背|步|脚|膝|重心|前倾|后撤|俯身|仰|坐|起身|蹲|跪|推|拉|按|扣|握|攥|捏|搓|摩挲|缠|擦|掂|压|拍|敲|递|接|举|落|停在|骤停|停手|顿住|收住|搁|抵|靠|侧身|微转|摇头|点头)"
@@ -156,13 +165,16 @@ RE_20_FORBIDDEN_HITSTOP = re.compile(
 RE_20_FORBIDDEN_FIRSTLAST = re.compile(r"(?:首尾帧|首帧锚定|尾帧定格|尾帧锚定)")
 RE_SOUND_ANGLE_TAG = re.compile(r"<[^>\n]+（\d+(?:\.\d+)?s）>")
 RE_DIALOGUE_LINE_IN_PROMPT = re.compile(r"台词\s*[：:]\s*([^\n]+)")
+RE_DIALOGUE_OUTER_BRACKET = re.compile(r"台词\s*[：:]\s*【")
 RE_DIALOGUE_STRUCTURED = re.compile(
-    r"【\s*([^（(\]【\n]{1,20})\s*[（(]([^）)\n]{2,60})[）)]\s*[：:]\s*[“\"]([^”\"\n]+)[”\"]\s*】"
+    r"(?:^|[：:；;。.\s])(\{[^}\n]{2,24}\}|[^（(\]【\n：:\s]{1,20})\s*[（(]([^）)\n]{2,60})[）)]\s*[：:]\s*[“\"]([^”\"\n]+)[”\"]"
 )
 RE_QUOTED_TEXT = re.compile(r"[“\"][^”\"\n]*[”\"]")
 RE_C19A_NEGATION = re.compile(
-    r"(?:严禁|禁止|不要出现|不得出现|切勿|面无笑意|面无表情|毫无表情|没有闲人|没有旁人|没有路人|无旁人|无路人|不戴帽|未戴帽|不穿外套)"
+    r"(?:严禁|禁止|不要出现|不得出现|切勿|面无笑意|面无表情|毫无表情|没有闲人|没有旁人|没有路人|无旁人|无路人|不戴帽|未戴帽|不穿外套|不看镜头|不要看镜头)"
 )
+RE_PLATFORM_HIGH_RISK = re.compile(r"(?:裸露|血腥|断肢|爆头|裸体)")
+RE_BAN_PINK_ELEPHANT = re.compile(r"(?:分身|克隆|换脸|畸变|多余手指)")
 RE_CROSS_SHOT_RESIDUE = re.compile(
     r"(?:仍在.{0,10}(?:半跪|蹲|站|坐|箍|磨)|依然在.{0,10}(?:半跪|蹲|站|坐))"
 )
@@ -287,7 +299,11 @@ def load_shots_from_json(data: Any) -> List[ShotRecord]:
                         shots.append(_shot_from_dict(s, idx))
                         idx += 1
             elif op in ("patchShot", "updateShot"):
-                patch = item.get("patch") if isinstance(item.get("patch"), dict) else item
+                patch = (
+                    item.get("fields")
+                    if isinstance(item.get("fields"), dict)
+                    else (item.get("patch") if isinstance(item.get("patch"), dict) else item)
+                )
                 merged = dict(patch)
                 if "shotId" in item and "shotId" not in merged:
                     merged["shotId"] = item["shotId"]
@@ -580,8 +596,12 @@ def check_subshots_and_radars(
         )
 
         # 逐小镜文武专项雷达
+        focal_present_count = 0
         for ss in subshots:
             seg_dur = round(ss.end - ss.start, 3)
+            head_line = ss.body.splitlines()[0] if ss.body else ""
+            if RE_FOCAL_LENGTH.search(head_line):
+                focal_present_count += 1
             body_no_margin = RE_INTERFACE_MARGIN.sub("", ss.body)
             if RE_INTRA_DECIMAL_TS.search(body_no_margin):
                 sev = "FAIL" if is_action_track else "WARN"
@@ -632,7 +652,7 @@ def check_subshots_and_radars(
                         "FAIL",
                         "S04",
                         shot_label,
-                        f"小镜{ss.index} 为 85mm/面部极特写，严禁顺手塞入画外腰间/桌下手部动作（须单拆手部特写或改中景）。",
+                        f"小镜{ss.index} 为 85mm/面部极特写，严禁塞入画外手部或胸部以下动作（如膝盖/腿脚/腰间动作，须改中景或单拆局部特写）。",
                     )
                 )
 
@@ -685,8 +705,63 @@ def check_subshots_and_radars(
                     )
                 )
 
+        # 短剧视感与防发肉提醒 (v1.3.0: 焦段 / 降速词 / 高频微雕 / 硬切余量)
+        if len(subshots) >= 3 and focal_present_count < len(subshots) / 2:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "S04-FOCAL",
+                    shot_label,
+                    f"多数镜行头缺少焦段标注（仅 {focal_present_count}/{len(subshots)} 镜含焦段；建议在镜行头标明 24mm/35mm/50mm/85mm/100mm 焦段阶梯，压迫大仰角与特写冲击更稳）。",
+                )
+            )
+
     # 全段文本扫描 (S04 / S05 / S06)
     director_text_no_quotes = RE_QUOTED_TEXT.sub('""', full_text)
+
+    if not RE_TAIL_FREEZE_EXPLICIT.search(director_text_no_quotes):
+        if RE_INTERFACE_MARGIN.search(timeline_text) or RE_END_STATE_TAIL.search(timeline_text):
+            issues.append(
+                Issue(
+                    "WARN",
+                    "S03-HARDCUT-TAIL",
+                    shot_label,
+                    "默认换机位硬切模式不建议在末尾写 `末0.5秒接口余量` 或静态 `段末状态`（易拖慢尾镜动作并白占字数，请演满动作直接硬切，交接信息写到下一段【站位声明】）。",
+                )
+            )
+
+    slow_hits = RE_SLOW_MOTION_WORDS.findall(director_text_no_quotes)
+    if len(slow_hits) >= 2:
+        issues.append(
+            Issue(
+                "WARN",
+                "S04-SLOW-WORDS",
+                shot_label,
+                f"正文高频出现降速词 {len(slow_hits)} 次（{', '.join(dict.fromkeys(slow_hits))}），极易把动作/反应拉肉，请改用干脆实意动词（骤然/利落/径直/干脆）。",
+            )
+        )
+
+    eye_light_hits = RE_EYE_LIGHT_SPAM.findall(director_text_no_quotes)
+    if len(eye_light_hits) >= 4:
+        issues.append(
+            Issue(
+                "WARN",
+                "S04-EYE-SPAM",
+                shot_label,
+                f"正文高频复读瞳孔/眼底光效 {len(eye_light_hits)} 次（易抢占大动作与构图权重；眼神光仅在关键 85mm 情感特写按需用 1–2 次）。",
+            )
+        )
+
+    margin_hits = RE_HEAD_MARGIN_SPAM.findall(director_text_no_quotes)
+    if len(margin_hits) >= 2:
+        issues.append(
+            Issue(
+                "WARN",
+                "S04-HEAD-MARGIN",
+                shot_label,
+                f"正文重复出现「头顶余量」{len(margin_hits)} 次（仅在俯身低位易裁头单镜按需使用，严禁当套话放镜首削弱压迫感）。",
+            )
+        )
 
     m_emp = RE_EMPTY_EMOTION.search(director_text_no_quotes)
     if m_emp:
@@ -748,7 +823,7 @@ def validate_storyboard_stage(
     source_script_path: Optional[Path],
 ) -> List[Issue]:
     issues: List[Issue] = []
-    min_dur = 4 if model == "2.5" else 3
+    min_dur = 4 if model in ("2.5", "2.6") else 3
 
     for shot in shots:
         # S01: 必填字段与零偷懒词
@@ -802,6 +877,17 @@ def validate_storyboard_stage(
                         f"duration ({shot.duration:g}s) 超出 Seedance {model} 允许窗口 [{min_dur}s, {max_duration}s]。",
                     )
                 )
+
+        # 检查画内台词是否误加外层【】（Seedance 会将【】解析为画面字幕）
+        if RE_DIALOGUE_OUTER_BRACKET.search(shot.visual_description):
+            issues.append(
+                Issue(
+                    "FAIL",
+                    "S02",
+                    shot.label,
+                    "画内台词严禁用外层【】包裹（Seedance 会将【】识别为画面字幕），请改写为 `台词：角色名（语气）：\"原文\"`。",
+                )
+            )
 
         if shot.script_content and shot.duration and shot.duration > 0:
             vocal_segs, action_segs, vocal_chars = extract_script_vocal_and_action(
@@ -954,10 +1040,13 @@ def check_unreferenced_characters_v07(
         if re.match(r"^(?:无[。.\s]*|无其他(?:人物|角色)|本段仅.{0,20}单人入画)", entry):
             continue
 
+        # 跳过已绑定参考图的角色（先对完整 entry 匹配，避免 `{角色:名}` 被冒号提前切碎）
+        if RE_CHAR_REF_SUBJECT.match(entry):
+            continue
+
         subject = re.split(r"[（(：:·]", entry, maxsplit=1)[0].strip()
 
-        # 跳过已绑定参考图的角色
-        is_ref_bound = bool(RE_CHAR_REF_SUBJECT.match(subject)) or (
+        is_ref_bound = (
             bool(re.search(r"(?:面部骨相|外观|造型)[^；。\n]{0,14}以参考图锁定", entry))
             and "无参考图" not in entry
             and "无图" not in entry
@@ -1109,7 +1198,7 @@ def validate_video_stage(
     max_duration: int,
 ) -> List[Issue]:
     issues: List[Issue] = []
-    min_dur = 4 if model == "2.5" else 3
+    min_dur = 4 if model in ("2.5", "2.6") else 3
 
     for shot in shots:
         vp = shot.video_prompt.strip()
@@ -1173,6 +1262,17 @@ def validate_video_stage(
                 )
             )
 
+        head_chars = len(scene_sec) + len(char_sec) + len(stand_sec)
+        if head_chars > 950 or len(vp) > 3100:
+            issues.append(
+                Issue(
+                    "WARN",
+                    "V01-BLOAT",
+                    shot.label,
+                    f"单段提示词偏胖（头部三栏 {head_chars} 字、全段 {len(vp)} 字；有参考图角色请省略外貌衣着复述、精简站位与静态设定，把注意力还给分镜硬动词）。",
+                )
+            )
+
         m_lazy_stand = RE_LAZY_WORDS.search(stand_sec)
         if m_lazy_stand:
             issues.append(
@@ -1226,14 +1326,14 @@ def validate_video_stage(
                         f"Seedance 2.0 严禁出现首尾帧控制指令“{m_fl.group(0)}”。",
                     )
                 )
-        else:  # 2.5
+        else:  # 2.5 / 2.6
             if sfx_sec and not RE_SOUND_ANGLE_TAG.search(sfx_sec):
                 issues.append(
                     Issue(
                         "WARN",
                         "V02",
                         shot.label,
-                        "Seedance 2.5 的【音效】栏建议使用官方单时刻事件链 `<声源事件（2.1s）> → ...`。",
+                        f"Seedance {model} 的【音效】栏建议使用官方单时刻事件链 `<声源事件（2.1s）> → ...`。",
                     )
                 )
 
@@ -1272,13 +1372,23 @@ def validate_video_stage(
             val = m_dl.group(1).strip()
             if re.match(r"^无[。.\s]*$", val):
                 continue
-            if not RE_DIALOGUE_STRUCTURED.search(val):
+            val_no_quotes = RE_QUOTED_TEXT.sub("", val)
+            if "【" in val_no_quotes or "】" in val_no_quotes:
                 issues.append(
                     Issue(
                         "FAIL",
                         "V04",
                         shot.label,
-                        f"画内台词未采用三要素语气结构 `台词：【角色名（情绪·力度语速·重读XX）：\"原文\"】`：{val[:42]}",
+                        f"画内台词严禁用外层【】包裹（Seedance 会将【】识别为画面字幕），请改写为 `台词：角色名（情绪·力度语速·重读XX）：\"原文\"`：{val[:42]}",
+                    )
+                )
+            elif not RE_DIALOGUE_STRUCTURED.search(val):
+                issues.append(
+                    Issue(
+                        "FAIL",
+                        "V04",
+                        shot.label,
+                        f"画内台词未采用三要素语气结构 `台词：角色名（情绪·力度语速·重读XX）：\"原文\"`：{val[:42]}",
                     )
                 )
 
@@ -1320,7 +1430,7 @@ def validate_video_stage(
                         )
                     )
 
-        # V05: 前五段导演正文 C19a 零否定词根 + 【强制禁止项】零剧情道具反召唤
+        # V05: 前五段导演正文 C19a 零否定词根 + 平台高危词 + 【强制禁止项】极简 4 项防粉色大象
         director_pre_ban = RE_QUOTED_TEXT.sub('""', pre_ban_text)
         m_neg = RE_C19A_NEGATION.search(director_pre_ban)
         if m_neg:
@@ -1333,13 +1443,35 @@ def validate_video_stage(
                 )
             )
 
+        m_risk = RE_PLATFORM_HIGH_RISK.search(director_pre_ban)
+        if m_risk:
+            issues.append(
+                Issue(
+                    "FAIL",
+                    "V05-SAFETY",
+                    shot.label,
+                    f"正文出现平台高危敏感词“{m_risk.group(0)}”（如“双手裸露”请改写为“空手”等合规表达）。",
+                )
+            )
+
+        m_pink = RE_BAN_PINK_ELEPHANT.search(ban_sec)
+        if m_pink:
+            issues.append(
+                Issue(
+                    "FAIL",
+                    "V05-BAN",
+                    shot.label,
+                    f"【强制禁止项】混入粉色大象词根“{m_pink.group(0)}”（会反向诱发穿帮并稀释禁字幕/禁BGM；请锁死极简 4 项：画面：禁字幕、禁水印（含 Logo）；音频：禁背景音乐、禁旁白。）。",
+                )
+            )
+
         if len(ban_sec) > 120:
             issues.append(
                 Issue(
                     "FAIL",
                     "V05",
                     shot.label,
-                    f"【强制禁止项】长达 {len(ban_sec)} 字（须保持 30–60 字极简通用 4 项基线，过长会稀释正向注意力并触发反召唤）。",
+                    f"【强制禁止项】长达 {len(ban_sec)} 字（须保持极简 4 项基线，过长会稀释正向注意力并触发反召唤）。",
                 )
             )
 
@@ -1417,13 +1549,13 @@ def validate_video_stage(
 def main(argv: Optional[List[str]] = None) -> int:
     _configure_utf8_io()
     parser = argparse.ArgumentParser(
-        description="manju-adam 分镜与 Seedance 2.0/2.5 视频提示词自动校验闸门"
+        description="manju-adam 分镜与 Seedance 2.0/2.5/2.6 视频提示词自动校验闸门"
     )
     parser.add_argument(
         "--stage",
         choices=("storyboard", "video"),
         required=True,
-        help="校验阶段: storyboard (分镜切段完自动闸门) | video (Seedance 2.0/2.5 六段提示词闸门)",
+        help="校验阶段: storyboard (分镜切段完自动闸门) | video (Seedance 2.0/2.5/2.6 六段提示词闸门)",
     )
     parser.add_argument(
         "input_path",
@@ -1432,15 +1564,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument(
         "--model",
-        choices=("2.5", "2.0"),
+        choices=("2.6", "2.5", "2.0"),
         default="2.5",
-        help="目标 Seedance 模型版本 (默认 2.5)",
+        help="目标 Seedance 模型版本 (默认 2.5；2.6 与 2.5 共用同一语法规则)",
     )
     parser.add_argument(
         "--max-duration",
         type=int,
         default=None,
-        help="单段最大允许秒数 (默认: 2.5 为 30s, 2.0 为 15s; 可按项目 targetDuration 传 12/15/24 等)",
+        help="单段最大允许秒数 (默认: 2.5/2.6 为 30s, 2.0 为 15s; 可按项目 targetDuration 传 12/15/24 等)",
     )
     parser.add_argument(
         "--script",
